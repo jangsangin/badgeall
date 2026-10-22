@@ -1,0 +1,23 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.user.badgeall'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.user.badgeall'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // 컴파일 전용: 런타임에는 LSPosed가 실제 Xposed API를 제공하므로 APK에 포함되지 않는다.
+    compileOnly project(':xposed-stub')
+}
