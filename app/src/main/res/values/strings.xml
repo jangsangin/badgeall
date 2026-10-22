@@ -1,4 +1,4 @@
 <resources>
     <string name="app_name">BadgeAll</string>
-    <string name="xposed_desc">모든 앱에 숫자 앱 아이콘 배지 허용 (ColorOS/OxygenOS 알림 관리자)</string>
+    <string name="xposed_desc">모든 앱에 숫자 앱 아이콘 배지 표시 (알림 관리자 + 런처)</string>
 </resources>
