@@ -1,64 +1,83 @@
-package com.user.badgeall;
+package com.example.numbadgeall;
+
+import java.util.Collection;
+import java.util.Map;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
+import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XC_MethodReplacement;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
-import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam;
+import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 /**
- * 모든 앱에 숫자 앱 아이콘 배지를 표시한다 (OnePlus 15, ColorOS/OxygenOS 17).
+ * ColorOS 시스템 런처(com.android.launcher 17.3.12)의 숫자 배지 앱 제한 해제.
+ * APK를 수정/재서명하지 않고 LSPosed 로 후킹만 한다.
  *
- * [1] com.oplus.notificationmanager (NotificationCenter 17.100.013)
- *     NotificationBackend.isNumBadgeSupportForPackage(pkg, uid) -> true
- *     => 숫자 모드에서 미지원 앱이 "배지 없음(0)"으로 처리되던 것을 막고,
- *        설정 화면에 앱별 토글도 활성화된다. 프로바이더가 type=1(숫자)을 돌려준다.
+ * 1) FeatureOption.isAllSupportNumBadge() -> true
+ *    허용 목록 밖의 앱도 숫자 배지(알림 개수 기반)를 쓸 수 있게 한다.
+ * 2) NotificationBadgeManager(i3.e0).i(PackageUserKey)
+ *    숫자 모드에서 알림 설정 앱이 허용 목록 밖 앱에 0(없음)을 주는 문제를 보정한다.
+ *    원래 결과가 0 이고, 허용 목록 밖 앱이고, 다른 앱 중에 1(숫자)이 있으면(= 전체가 숫자 모드) 1 로 바꾼다.
+ *    점(2) 모드는 건드리지 않으므로 점은 점으로, 숫자는 숫자로 표시된다.
  *
- * [2] com.android.launcher (런처 17.3.12)
- *     FeatureOption.isAllSupportNumBadge() -> true   (원래는 해외판(isExp)에서만 true)
- *     => 런처가 "지원 목록 밖" 앱에 대해 알림 개수로 숫자를 만든다(fake number badge).
- *        CN판에서는 앱이 OPPO 전용 API(app_badge_count)로 숫자를 직접 보고해야만
- *        숫자가 떴기 때문에 카카오톡 등은 항상 0이었다.
- *
- * 주의: 지원 패키지 목록(getSupportNumberBadgePackages)은 일부러 건드리지 않는다.
- *       목록에 넣으면 런처가 그 앱을 fake 대상에서 제외해 숫자가 0이 된다.
+ * 2번의 i3.e0 / i / a 는 난독화된 이름이라 런처 버전이 바뀌면 달라질 수 있다.
  */
 public class MainHook implements IXposedHookLoadPackage {
-
-    private static final String PKG_NM = "com.oplus.notificationmanager";
-    private static final String PKG_LAUNCHER = "com.android.launcher";
-    private static final String TAG = "[BadgeAll] ";
+    private static final String TAG = "[NumBadgeAll] ";
+    private static final String TARGET_PKG = "com.android.launcher";
 
     @Override
-    public void handleLoadPackage(LoadPackageParam lpparam) {
-        if (PKG_NM.equals(lpparam.packageName)) {
-            hookNotificationManager(lpparam.classLoader);
-        } else if (PKG_LAUNCHER.equals(lpparam.packageName)) {
-            hookLauncher(lpparam.classLoader);
+    public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
+        if (!TARGET_PKG.equals(lpparam.packageName)) {
+            return;
         }
-    }
+        final ClassLoader cl = lpparam.classLoader;
 
-    private static void hookNotificationManager(ClassLoader cl) {
         try {
-            Class<?> backend = XposedHelpers.findClass(
-                    "com.oplus.notificationmanager.NotificationBackend", cl);
-            int n = XposedBridge.hookAllMethods(backend, "isNumBadgeSupportForPackage",
-                    XC_MethodReplacement.returnConstant(Boolean.TRUE)).size();
-            XposedBridge.log(TAG + "[notificationmanager] isNumBadgeSupportForPackage hooked x" + n);
+            Class<?> feature = XposedHelpers.findClass("com.android.common.config.FeatureOption", cl);
+            XposedBridge.hookAllMethods(feature, "isAllSupportNumBadge",
+                    XC_MethodReplacement.returnConstant(Boolean.TRUE));
+            XposedBridge.log(TAG + "hook1 ok: FeatureOption.isAllSupportNumBadge");
         } catch (Throwable t) {
-            XposedBridge.log(TAG + "[notificationmanager] 후킹 실패 (앱 버전이 다를 수 있음): " + t);
+            XposedBridge.log(TAG + "hook1 failed: " + t);
         }
-    }
 
-    private static void hookLauncher(ClassLoader cl) {
         try {
-            Class<?> fo = XposedHelpers.findClass(
-                    "com.android.common.config.FeatureOption", cl);
-            int n = XposedBridge.hookAllMethods(fo, "isAllSupportNumBadge",
-                    XC_MethodReplacement.returnConstant(Boolean.TRUE)).size();
-            XposedBridge.log(TAG + "[launcher] isAllSupportNumBadge hooked x" + n);
+            final Class<?> dotUtils = XposedHelpers.findClass("com.android.launcher3.dot.DotUtils", cl);
+            Class<?> keyCls = XposedHelpers.findClass("com.android.launcher3.util.PackageUserKey", cl);
+            XposedHelpers.findAndHookMethod("i3.e0", cl, "i", keyCls, new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    try {
+                        Object r = param.getResult();
+                        if (!(r instanceof Integer) || ((Integer) r) != 0) {
+                            return;
+                        }
+                        Object key = param.args[0];
+                        if (key == null) {
+                            return;
+                        }
+                        String pkg = (String) XposedHelpers.getObjectField(key, "mPackageName");
+                        Object outside = XposedHelpers.callStaticMethod(dotUtils, "isPkgOutsideWhiteList", pkg);
+                        if (!(outside instanceof Boolean) || !((Boolean) outside)) {
+                            return;
+                        }
+                        Object cache = XposedHelpers.getObjectField(param.thisObject, "a");
+                        if (cache instanceof Map) {
+                            Collection<?> values = ((Map<?, ?>) cache).values();
+                            if (values.contains(Integer.valueOf(1))) {
+                                param.setResult(1);
+                            }
+                        }
+                    } catch (Throwable t) {
+                        XposedBridge.log(TAG + "hook2 error: " + t);
+                    }
+                }
+            });
+            XposedBridge.log(TAG + "hook2 ok: i3.e0.i (number mode, unsupported app: 0 -> 1)");
         } catch (Throwable t) {
-            XposedBridge.log(TAG + "[launcher] 후킹 실패 (런처 버전이 다를 수 있음): " + t);
+            XposedBridge.log(TAG + "hook2 failed (런처 버전이 바뀌었을 수 있음): " + t);
         }
     }
 }
