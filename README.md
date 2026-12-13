@@ -1,6 +1,10 @@
-# BadgeAll v1.2 (LSPosed 모듈)
+# BadgeAll v1.3 (LSPosed 모듈)
 
 OnePlus 15 (ColorOS 17)에서 서드파티 앱(카카오톡, 크롬 등)에도 숫자 앱 아이콘 배지를 표시합니다.
+
+## v1.3 변경
+
+업데이트로 알림 관리자의 `NotificationBackend`가 난독화 클래스로 바뀌어 후킹이 빗나갔습니다. v1.3은 프레임워크 `android.app.OplusNotificationManager.isNumbadgeSupport`를 후킹해 모든 앱을 "숫자 배지 지원"으로 처리합니다. (LSPosed 로그에 `isNumbadgeSupport hooked x1`이 보여야 정상)
 
 ## v1.2 변경
 시스템 업데이트로 런처의 FeatureOption 클래스가 사라지고 해외판 플래그가 난독화된 필드로 바뀌어

@@ -10,6 +10,8 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam;
 /**
  * 모든 앱에 숫자 앱 아이콘 배지를 표시한다 (OnePlus 15, ColorOS 17).
  *
+ * v1.3: 알림 관리자 쪽을 프레임워크 OplusNotificationManager.isNumbadgeSupport 후킹으로 변경
+ *       (NotificationBackend가 난독화 클래스 w8.q로 바뀜).
  * v1.2: 시스템 업데이트로 런처의 FeatureOption 클래스가 사라지고 해외판 플래그가
  *       난독화된 정적 필드(rp3.N)로 바뀌어 v1.1의 후킹이 빗나갔다.
  *       난독화되지 않은 클래스(OplusDotInfo)만 후킹하도록 바꿨다.
@@ -40,18 +42,38 @@ public class MainHook implements IXposedHookLoadPackage {
     }
 
     private static void hookNotificationManager(ClassLoader cl) {
+        int total = 0;
+        // (v1.3) 새 빌드: 난독화된 백엔드(w8.q)가 프레임워크의
+        // android.app.OplusNotificationManager.isNumbadgeSupport(String,int)를 호출해 지원 여부를 판단한다.
+        // 프레임워크 클래스는 난독화되지 않으므로 이것을 후킹한다.
+        try {
+            Class<?> onm = XposedHelpers.findClassIfExists("android.app.OplusNotificationManager", cl);
+            if (onm == null) {
+                XposedBridge.log(TAG + "[notificationmanager] OplusNotificationManager 없음");
+            } else {
+                int n = XposedBridge.hookAllMethods(onm, "isNumbadgeSupport",
+                        XC_MethodReplacement.returnConstant(Boolean.TRUE)).size();
+                total += n;
+                XposedBridge.log(TAG + "[notificationmanager] isNumbadgeSupport hooked x" + n);
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "[notificationmanager] isNumbadgeSupport 후킹 실패: " + t);
+        }
+        // (구버전 호환) NotificationBackend.isNumBadgeSupportForPackage
         try {
             Class<?> backend = XposedHelpers.findClassIfExists(
                     "com.oplus.notificationmanager.NotificationBackend", cl);
-            if (backend == null) {
-                XposedBridge.log(TAG + "[notificationmanager] NotificationBackend 없음 (앱 버전 변경?)");
-                return;
+            if (backend != null) {
+                int n = XposedBridge.hookAllMethods(backend, "isNumBadgeSupportForPackage",
+                        XC_MethodReplacement.returnConstant(Boolean.TRUE)).size();
+                total += n;
+                XposedBridge.log(TAG + "[notificationmanager] (legacy) isNumBadgeSupportForPackage hooked x" + n);
             }
-            int n = XposedBridge.hookAllMethods(backend, "isNumBadgeSupportForPackage",
-                    XC_MethodReplacement.returnConstant(Boolean.TRUE)).size();
-            XposedBridge.log(TAG + "[notificationmanager] isNumBadgeSupportForPackage hooked x" + n);
         } catch (Throwable t) {
-            XposedBridge.log(TAG + "[notificationmanager] 후킹 실패: " + t);
+            XposedBridge.log(TAG + "[notificationmanager] legacy 후킹 실패: " + t);
+        }
+        if (total == 0) {
+            XposedBridge.log(TAG + "[notificationmanager] 후킹된 메서드 없음 (앱 버전 변경?)");
         }
     }
 
